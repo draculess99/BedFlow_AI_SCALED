@@ -240,7 +240,7 @@ with st.sidebar:
     elif decision_system == "Gemini LLM":
         model_name = st.selectbox(
             "✨ Gemini Model",
-            ["gemini-1.5-pro", "gemini-1.5-flash"]
+            ["gemini-1.5-pro", "gemini-1.5-flash", "gemini-3.1-pro"]
         )
 
     st.checkbox("Auto-refresh patient queue", value=True)
@@ -928,7 +928,11 @@ def display_tasks_and_escalations_tab():
                 else:
                     st.error(f"Task generation failed: {res.text}")
     with c2:
-        st.caption("Tasks use JSON persistence. Set BEDFLOW_DATA_DIR to a mounted directory (recommended: /data on Railway) to preserve task and audit history across redeployments.")
+        persistence = (load_system_version() or {}).get("persistence", {})
+        if persistence.get("mode") == "json":
+            st.caption("Persistence: JSON single-instance mode. Set BEDFLOW_DATA_DIR=/data with a Railway volume for restart-safe demonstrations.")
+        else:
+            st.caption(f"Persistence: {persistence.get('database_engine', 'shared SQL')} on {persistence.get('database_host', 'configured database')}. Shared workflow state is enabled for scale-out.")
 
     summary = load_task_summary()
     s1, s2, s3, s4, s5 = st.columns(5)
@@ -1888,10 +1892,10 @@ with tabs[6]:
 
 # Tab 8: Stage 10A System Operations
 with tabs[7]:
-    st.header("Stage 10A — System Operations & Readiness")
+    st.header("Stage 11A — PostgreSQL Persistence & System Operations")
     st.caption(
-        "Lightweight production diagnostics for the portfolio deployment: liveness, "
-        "deep readiness checks, request IDs, timing, structured logs, and in-process metrics."
+        "Streamlit and Flask remain the application stack. This stage adds selectable JSON or shared SQL persistence, "
+        "database-aware readiness checks, request IDs, structured logs, and operational metrics."
     )
 
     version_payload = load_system_version()
@@ -1954,9 +1958,22 @@ with tabs[7]:
     else:
         st.info("Administrator access is required to view operational request metrics.")
 
-    st.info(
-        "Stage 10A observability is a deployment baseline. The next production increment is "
-        "transactional PostgreSQL persistence; the current JSON stores remain suitable only "
-        "for a local or single-user demonstration."
-    )
+    persistence = (version_payload or {}).get("persistence", {})
+    st.subheader("Persistence and Scale-Out Status")
+    p1, p2, p3 = st.columns(3)
+    p1.metric("Persistence Mode", str(persistence.get("mode", "unknown")).upper())
+    p2.metric("Shared Database", "Yes" if persistence.get("shared_database") else "No")
+    p3.metric("Multi-instance Safe", "Yes" if persistence.get("multi_instance_safe") else "Not yet")
+    st.caption(persistence.get("note", ""))
+
+    if persistence.get("mode") == "json":
+        st.info(
+            "Current deployment is using JSON fallback mode. Streamlit and Flask remain unchanged; "
+            "set BEDFLOW_PERSISTENCE_MODE=postgresql and connect BEDFLOW_DATABASE_URL or Railway DATABASE_URL to activate shared PostgreSQL persistence."
+        )
+    else:
+        st.success(
+            "Shared PostgreSQL persistence is active. The next scale-out increments are load testing, managed identity, "
+            "external sessions/cache where needed, and deployment of multiple application replicas."
+        )
 
